@@ -26,6 +26,8 @@ add_executable(FinanceManager WIN32
         src/core/finance_manager.cpp
         src/core/statistics.cpp
         src/core/report.cpp
+        src/core/exchange_rates.h
+        src/core/exchange_rates.cpp
         src/utils/chrono_to_string.cpp
         src/core/api_handler.h
         src/core/api_handler.cpp
@@ -50,6 +52,7 @@ target_link_libraries(FinanceManager PRIVATE
         shell32
         shlwapi
         user32
+        winhttp
 )
 # ==============================================================================
 # 5. ТЕСТИРОВАНИЕ: Подключение GoogleTest через FetchContent
@@ -79,6 +82,7 @@ add_executable(FinanceTests
         tests/test_transactions.cpp
         tests/test_finance_manager.cpp
         tests/test_statistics.cpp
+        tests/test_exchange_rates.cpp
 
         # Файлы логики вашего проекта (без main.cpp и api_handler.cpp, чтобы не зависеть от окна UI):
         src/models/account.cpp
@@ -88,6 +92,7 @@ add_executable(FinanceTests
         src/core/storage.cpp
         src/core/statistics.cpp
         src/core/report.cpp
+        src/core/exchange_rates.cpp
         src/utils/chrono_to_string.cpp
         src/utils/safe_open_file.cpp
 )
@@ -101,7 +106,10 @@ target_include_directories(FinanceTests PRIVATE
 target_link_libraries(FinanceTests PRIVATE
         GTest::gtest_main
 )
+if(WIN32)
+    target_link_libraries(FinanceTests PRIVATE winhttp)
+endif()
 
 # 7. Автоматически регистрируем каждый тест в CTest и в IDE
 include(GoogleTest)
-gtest_discover_tests(FinanceTests)
+gtest_discover_tests(FinanceTests DISCOVERY_MODE PRE_TEST)

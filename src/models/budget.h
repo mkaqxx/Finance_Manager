@@ -39,6 +39,7 @@ class Budget { //лимит по категории
     category(category), limit(limit), current_amount(current_amount) {}
     //обновление текущей потраченной суммы
     void update_amount(double amount) { current_amount += amount; }
+    void set_current_amount(double amount) { current_amount = amount; }
     //геттеры
     Status get_status() const;
     Category get_category() const { return category; }

@@ -16,6 +16,9 @@ using json = nlohmann::json;
 //класс для управления хранилищем
 class Storage {
     public:
+    void set_filename(std::filesystem::path path) { filename = std::move(path); }
+    const std::filesystem::path& get_filename() const { return filename; }
+
     // загрузка из файла. при ошибке загрузки вместо выброса
     // исключения возвращает std::unexpected – код ошибки и информацию о ней
     std::expected<void, AppError> load(std::vector<std::unique_ptr<Account>>& accounts,
@@ -36,7 +39,6 @@ class Storage {
     void save_transactions(json& j, const std::vector<std::unique_ptr<Transaction>>& transactions);
     void save_categories(json& j, const std::vector<Category>& categories);
     void save_budgets(json& j, const std::vector<Budget>& budgets);
-    //имя файла
-    std::string filename = "data.json";
+    //путь к файлу
+    std::filesystem::path filename = "data.json";
 };
-

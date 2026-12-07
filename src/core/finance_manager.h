@@ -1,6 +1,8 @@
 #pragma once
 #include "storage.h"
 #include "report.h"
+#include "exchange_rates.h"
+#include <filesystem>
 #include <vector>
 #include <unordered_map>
 #include "../json.hpp"
@@ -20,6 +22,9 @@ private:
     //объект управления хранилищем
     Storage storage;
 
+    //сервис получения курсов валют НБРБ
+    CurrencyRatesService rates_service;
+
     //хэш-таблицы для моментального поиска счета и категории
     std::unordered_map<unsigned, Account*> account_lookup;
     std::unordered_map<unsigned, size_t> category_lookup;
@@ -30,12 +35,20 @@ private:
     //метод для обновления хэш-таблиц
     void rebuild_lookups();
 
+    //пересчет текущих трат по бюджетам строго за текущий календарный месяц
+    void recalculate_monthly_budgets();
+
+    //применение транзакции к состоянию в памяти без немедленной записи на диск
+    std::expected<void, AppError> apply_transaction_in_memory(std::unique_ptr<Transaction> transaction);
+
     public:
     //сохранение. в случае ошибки возвращает ее код, а не бросает исключение.
     std::expected<void, AppError> save_data() noexcept;
 
     //конструктор и деструктор
-    Finance_manager();
+    explicit Finance_manager(
+        std::filesystem::path data_path = "data.json",
+        std::unique_ptr<IRateProvider> rate_provider = std::make_unique<NbrbRateProvider>());
     ~Finance_manager() noexcept; //тег, что не будет исключений про сохранении
 
     //для RAII. удаление копирующих конструктора и оператора
@@ -70,6 +83,9 @@ private:
     json get_monthly_report(std::chrono::year_month_day from, std::chrono::year_month_day to) const;
     json get_category_report(std::chrono::year_month_day from, std::chrono::year_month_day to) const;
     json get_yearly_report(int year) const;
+
+    //получение курсов валют НБРБ
+    json get_exchange_rates(bool force_refresh = false);
 
     //удаление объектов
     std::expected<void, AppError> remove_account(unsigned id);

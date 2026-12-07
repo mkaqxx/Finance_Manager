@@ -1,12 +1,56 @@
 #include "core/api_handler.h"
 #include <windows.h>
 #include <filesystem>
+#include <cstdio>
 
+
+//преобразование пути к файлу в корректный file:/// URI с процентным кодированием для WebView2
+static std::string path_to_file_uri(const std::filesystem::path& p) {
+    auto u8_str = p.generic_u8string();
+    std::string url = "file://";
+    if (u8_str.empty() || u8_str[0] != u8'/') {
+        url += "/";
+    }
+
+    auto is_safe = [](unsigned char c) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
+        switch (c) {
+            case '-': case '_': case '.': case '~':
+            case '!': case '*': case '\'': case '(': case ')':
+            case '/': case ':':
+                return true;
+            default:
+                return false;
+        }
+    };
+
+    char hex_buf[4];
+    for (char8_t c8 : u8_str) {
+        auto byte = static_cast<unsigned char>(c8);
+        if (is_safe(byte)) {
+            url += static_cast<char>(byte);
+        } else {
+            snprintf(hex_buf, sizeof(hex_buf), "%%%02X", byte);
+            url += hex_buf;
+        }
+    }
+    return url;
+}
 
 //главная точка входа приложения win32
 int WINAPI WinMain(HINSTANCE hInt, HINSTANCE hPrevInst, LPSTR lpCmdLine, int nCmdShow) {
-    //создание объекта финансового менеджера
-    Finance_manager manager;
+    //буфер для пути к исполняемому файлу
+    wchar_t exeBuffer[MAX_PATH];
+    std::filesystem::path exeDir;
+    //определение директории исполняемого файла
+    if (GetModuleFileNameW(nullptr, exeBuffer, MAX_PATH) > 0) {
+        exeDir = std::filesystem::path(exeBuffer).parent_path();
+    } else {
+        exeDir = std::filesystem::current_path();
+    }
+
+    //создание объекта финансового менеджера с хранением data.json рядом с .exe
+    Finance_manager manager(exeDir / "data.json");
     //создание окна webview с включенным контекстным меню
     webview::webview w(true, nullptr);
     //установка заголовка окна
@@ -43,16 +87,6 @@ int WINAPI WinMain(HINSTANCE hInt, HINSTANCE hPrevInst, LPSTR lpCmdLine, int nCm
     ApiHandler api(manager, w);
     api.register_all();
 
-    //буфер для пути к исполняемому файлу
-    wchar_t exeBuffer[MAX_PATH];
-    std::filesystem::path exeDir;
-    //определение директории исполняемого файла
-    if (GetModuleFileNameW(nullptr, exeBuffer, MAX_PATH) > 0) {
-        exeDir = std::filesystem::path(exeBuffer).parent_path();
-    } else {
-        exeDir = std::filesystem::current_path();
-    }
-
     //поиск пути к index.html в возможных расположениях
     std::filesystem::path html_path = exeDir / "assets" / "index.html";
     if (!std::filesystem::exists(html_path)) {
@@ -65,12 +99,12 @@ int WINAPI WinMain(HINSTANCE hInt, HINSTANCE hPrevInst, LPSTR lpCmdLine, int nCm
         html_path = std::filesystem::current_path() / ".." / "assets" / "index.html";
     }
 
-    //приведение пути к каноническому виду
+    //приведение пути к абсолютному и нормализованному виду (без префикса \\?\, в отличие от canonical)
     if (std::filesystem::exists(html_path)) {
-        html_path = std::filesystem::canonical(html_path);
+        html_path = std::filesystem::absolute(html_path).lexically_normal();
     }
-    //загрузка страницы в webview
-    w.navigate("file:///" + html_path.generic_string());
+    //загрузка страницы в webview с корректным percent-encoded URL (поддерживающим кириллицу и пробелы)
+    w.navigate(path_to_file_uri(html_path));
     //запуск главного цикла приложения
     w.run();
     return 0;

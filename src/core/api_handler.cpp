@@ -2,7 +2,6 @@
 
 
 //регистрация всех биндингов
-//при получении вызова возвращается соответствующая функция
 void ApiHandler::register_all() {
     //получение
     w.bind("getAccounts", [this](std::string seq) {
@@ -28,6 +27,9 @@ void ApiHandler::register_all() {
     });
     w.bind("getYearlyReport", [this](std::string seq) {
         return handle_get_yearly_report(seq);
+    });
+    w.bind("getExchangeRates", [this](std::string seq) {
+        return handle_get_exchange_rates(seq);
     });
     //добавление
     w.bind("addAccount", [this](std::string seq) {
@@ -65,12 +67,10 @@ void ApiHandler::register_all() {
 }
 
 
-
 //передача счетов
 std::string ApiHandler::handle_get_accounts(std::string seq) {
     (void)seq;
     try {
-        //создание и заполнение json-массива
         json response = json::array();
         for (auto* acc : manager.get_accounts_raw()) {
             if (!acc) continue;
@@ -93,10 +93,8 @@ std::string ApiHandler::handle_get_accounts(std::string seq) {
 
             response.push_back(a);
         }
-        //возврат json как строки
         return response.dump();
     } catch (const std::exception& e) {
-        //возврат ошибки
         return json{{"error", e.what()}}.dump();
     }
 }
@@ -106,7 +104,6 @@ std::string ApiHandler::handle_get_accounts(std::string seq) {
 std::string ApiHandler::handle_get_transactions(std::string seq) {
     (void)seq;
     try {
-        //создание и заполнение json-массива
         json response = json::array();
         for (auto* transaction : manager.get_transactions_raw()) {
             if (!transaction) continue;
@@ -129,10 +126,8 @@ std::string ApiHandler::handle_get_transactions(std::string seq) {
             }
             response.push_back(t);
         }
-        //передача json как строки
         return response.dump();
     } catch (const std::exception& e) {
-        //возврат ошибки
         return json{{"error", e.what()}}.dump();
     }
 }
@@ -142,7 +137,6 @@ std::string ApiHandler::handle_get_transactions(std::string seq) {
 std::string ApiHandler::handle_get_categories(std::string seq) {
     (void)seq;
     try {
-        //создание и заполнение json-массива
         json response = json::array();
         for (auto& category : manager.get_categories()) {
             json c;
@@ -163,7 +157,6 @@ std::string ApiHandler::handle_get_categories(std::string seq) {
 std::string ApiHandler::handle_get_budgets(std::string seq) {
     (void)seq;
     try {
-        //создание и заполнение json-массива
         json response = json::array();
         for (const auto& budget : manager.get_budgets()) {
             json b;
@@ -185,12 +178,9 @@ std::string ApiHandler::handle_get_budgets(std::string seq) {
 //передача транзакций одного счета
 std::string ApiHandler::handle_get_transactions_by_account(std::string seq) {
     try {
-        //парсинг входящей строки в json
         json args = json::parse(seq);
         json data = args[0];
-        //получение айди из аргументов
         unsigned id = data[0];
-        //создание и заполнение json-массива
         json response = json::array();
         for (auto* transaction : manager.get_transactions_raw()) {
             if (!transaction) continue;
@@ -226,12 +216,10 @@ std::string ApiHandler::handle_get_transactions_by_account(std::string seq) {
 std::string ApiHandler::handle_get_monthly_dashboard(std::string seq) {
     (void)seq;
     try {
-        //получение текущей точки времени
         auto now = std::chrono::system_clock::now();
         std::chrono::year_month_day today{std::chrono::floor<std::chrono::days>(now)};
         std::chrono::year_month_day first_day{today.year(), today.month(), std::chrono::day{1}};
 
-        //создание и заполнение json-объекта
         json report = manager.get_monthly_report(first_day, today);
         return report.dump();
     } catch (const std::exception& e) {
@@ -243,12 +231,10 @@ std::string ApiHandler::handle_get_monthly_dashboard(std::string seq) {
 //передача отчета по категориям
 std::string ApiHandler::handle_get_category_report(std::string seq) {
     try {
-        //парсинг аргументов и извлечение дат
         json args = json::parse(seq);
         json data = args[0];
         auto from = ymd_from_string(data[0]);
         auto to = ymd_from_string(data[1]);
-        //создание и заполнение json-объекта
         json report = manager.get_category_report(from, to);
         return report.dump();
     }
@@ -261,13 +247,32 @@ std::string ApiHandler::handle_get_category_report(std::string seq) {
 //передача годового отчета
 std::string ApiHandler::handle_get_yearly_report(std::string seq) {
     try {
-        //парсинг аргументов и извлечение года
         json args = json::parse(seq);
         json data = args[0];
         int year = data[0];
-        //создание и заполнение json-объекта
         json report = manager.get_yearly_report(year);
         return report.dump();
+    } catch (const std::exception& e) {
+        return json{{"error", e.what()}}.dump();
+    }
+}
+
+
+//передача курсов валют НБРБ
+std::string ApiHandler::handle_get_exchange_rates(std::string seq) {
+    try {
+        bool force_refresh = false;
+        if (!seq.empty()) {
+            json args = json::parse(seq);
+            if (args.is_array() && !args.empty()) {
+                if (args[0].is_array() && !args[0].empty() && args[0][0].is_boolean()) {
+                    force_refresh = args[0][0].get<bool>();
+                } else if (args[0].is_boolean()) {
+                    force_refresh = args[0].get<bool>();
+                }
+            }
+        }
+        return manager.get_exchange_rates(force_refresh).dump();
     } catch (const std::exception& e) {
         return json{{"error", e.what()}}.dump();
     }
@@ -277,16 +282,13 @@ std::string ApiHandler::handle_get_yearly_report(std::string seq) {
 //добавление счета
 std::string ApiHandler::handle_add_account(std::string seq) {
     try {
-        //парсинг строки в json
         json args = json::parse(seq);
         json data = args[0];
-        //генерация нового айди
         unsigned max_id = 0;
         for (const auto* a : manager.get_accounts_raw()) {
             if (a->get_id() > max_id) max_id = a->get_id();
         }
         unsigned id = max_id + 1;
-        //извлечение данных из json-объекта. создание нового счета и его добавление
         std::string name = data["name"];
         if (name.empty()) {
             return json{{"error", "Название счёта не может быть пустым"}}.dump();
@@ -326,39 +328,23 @@ std::string ApiHandler::handle_add_account(std::string seq) {
 }
 
 
-//добавление транзакции
+//добавление транзакции (бизнес-валидация выполняется в Finance_manager)
 std::string ApiHandler::handle_add_transaction(std::string seq) {
     try {
-        //парсинг строки-аргументов в json
         json args = json::parse(seq);
         json data = args[0];
-        //генерация айди
         unsigned max_id = 0;
         for (const auto* t : manager.get_transactions_raw()) {
             if (t->get_id() > max_id) max_id = t->get_id();
         }
         unsigned id = max_id + 1;
-        //извлечение данных и создание новой транзакции
-        double amount = data["amount"];
-        if (std::isnan(amount) || std::isinf(amount) || amount <= 0.0) {
-            return json{{"error", "Сумма операции должна быть больше нуля"}}.dump();
-        }
 
+        double amount = data["amount"];
         auto date = ymd_from_string(data["date"]);
         std::string type = data["type"];
         unsigned account_id = data["account_id"];
-        unsigned category_id = 0;
+        unsigned category_id = (type != "transfer") ? data["category_id"].get<unsigned>() : 0u;
 
-        if (type == "expense" || type == "regular_expense" || type == "transfer") {
-            Account* acc = manager.get_account_by_id(account_id);
-            if (!acc) {
-                return json{{"error", "Счёт списания не найден"}}.dump();
-            }
-            if (acc->get_balance() < amount) {
-                return json{{"error", "Недостаточно средств на счёте"}}.dump();
-            }
-        }
-        if (type != "transfer") category_id = data["category_id"];
         std::expected<void, AppError> res;
         if (type == "income") {
             res = manager.add_transaction(std::make_unique<Income>(id, amount, date, category_id, account_id));
@@ -368,25 +354,12 @@ std::string ApiHandler::handle_add_transaction(std::string seq) {
         }
         else if (type == "transfer") {
             unsigned destination_id = data["destination_id"];
-            if (account_id == destination_id) {
-                return json{{"error", "Счёт списания и счёт зачисления не могут совпадать"}}.dump();
-            }
-            Account* src = manager.get_account_by_id(account_id);
-            Account* dest = manager.get_account_by_id(destination_id);
-            if (src && dest) {
-                if (src->get_currency() != dest->get_currency()) {
-                    return json{{"error", "Нельзя переводить между счетами с разными валютами"}}.dump();
-                }
-                res = manager.add_transaction(std::make_unique<Transfer>(id, amount, date, account_id, destination_id));
-            }
-            else {
-                return json{{"error", "Один из счетов для перевода не найден"}}.dump();
-            }
+            res = manager.add_transaction(std::make_unique<Transfer>(id, amount, date, account_id, destination_id));
         }
         else if (type == "regular_expense") {
             Period p = String_to_period(data["period"]);
             auto reg = std::make_unique<RegularExpense>(id, amount, date, category_id, account_id, date, p);
-            reg->update_next_date(); // Первое списание сейчас, следующее - через период
+            reg->update_next_date();
             res = manager.add_transaction(std::move(reg));
         } else {
             return json{{"error", "Неизвестный тип транзакции"}}.dump();
@@ -406,11 +379,9 @@ std::string ApiHandler::handle_add_transaction(std::string seq) {
 //добавление категории
 std::string ApiHandler::handle_add_category(std::string seq) {
     try {
-        //парсинг аргументов в json
         json args = json::parse(seq);
         json data = args[0];
 
-        //генерация айди
         unsigned max_id = 0;
         for (const auto& c : manager.get_categories()) {
             if (c.id > max_id) max_id = c.id;
@@ -438,7 +409,7 @@ std::string ApiHandler::handle_add_category(std::string seq) {
 }
 
 
-//добавление лимита
+//добавление лимита (текущие траты за месяц пересчитает Finance_manager)
 std::string ApiHandler::handle_add_budget(std::string seq) {
     try {
         json args = json::parse(seq);
@@ -449,17 +420,8 @@ std::string ApiHandler::handle_add_budget(std::string seq) {
         if (std::isnan(limit) || std::isinf(limit) || limit <= 0.0) {
             return json{{"error", "Лимит бюджета должен быть положительным числом"}}.dump();
         }
-        double current_amount = 0.0;
-        for (const auto* t: manager.get_transactions_raw()) {
-            if (t->get_category_id() == cat_id && (t->get_type()=="expense" || t->get_type()=="regular_expense")) {
-                Account* acc = manager.get_account_by_id(t->get_account_id());
-                if (acc && acc->get_currency() == Currency::BYN) {
-                    current_amount += t->get_amount();
-                }
-            }
-        }
         Category cat = manager.get_category_by_id(cat_id);
-        auto res = manager.add_budget(Budget(cat, limit, current_amount));
+        auto res = manager.add_budget(Budget(cat, limit, 0.0));
         if (!res) {
             return json{{"error", res.error().message}}.dump();
         }
@@ -474,11 +436,9 @@ std::string ApiHandler::handle_add_budget(std::string seq) {
 //удаление счета
 std::string ApiHandler::handle_remove_account(std::string seq) {
     try {
-        //парсинг аргументов и извлечение айди
         json args = json::parse(seq);
         json data = args[0];
         unsigned id = data[0];
-        //удаление счета
         auto res = manager.remove_account(id);
         if (!res) {
             return json{{"error", res.error().message}}.dump();
@@ -493,11 +453,9 @@ std::string ApiHandler::handle_remove_account(std::string seq) {
 //удаление транзакции
 std::string ApiHandler::handle_remove_transaction(std::string seq) {
     try {
-        //парсинг аргументов и извлечение айди
         json args = json::parse(seq);
         json data = args[0];
         unsigned id = data[0];
-        //удаление транзакции
         auto res = manager.remove_transaction(id);
         if (!res) {
             return json{{"error", res.error().message}}.dump();
@@ -512,11 +470,9 @@ std::string ApiHandler::handle_remove_transaction(std::string seq) {
 //удаление категории
 std::string ApiHandler::handle_remove_category(std::string seq) {
     try {
-        //парсинг аргументов и извлечение айди
         json args = json::parse(seq);
         json data = args[0];
         unsigned id = data[0];
-        //удаление категории
         auto res = manager.remove_category(id);
         if (!res) {
             return json{{"error", res.error().message}}.dump();
@@ -531,11 +487,9 @@ std::string ApiHandler::handle_remove_category(std::string seq) {
 //удаление лимита
 std::string ApiHandler::handle_remove_budget(std::string seq) {
     try {
-        //парсинг аргументов и извлечение айди
         json args = json::parse(seq);
         json data = args[0];
         unsigned id = data[0];
-        //удаление лимита
         auto res = manager.remove_budget(id);
         if (!res) {
             return json{{"error", res.error().message}}.dump();
@@ -550,10 +504,8 @@ std::string ApiHandler::handle_remove_budget(std::string seq) {
 //редактирование аккаунта
 std::string ApiHandler::handle_edit_account(std::string seq) {
     try {
-        //парсинг аргументов
         json args = json::parse(seq);
         json data = args[0];
-        //запись новых данных
         unsigned id = data["id"];
         std::string name = data["name"];
         if (name.empty()) {
@@ -580,7 +532,6 @@ std::string ApiHandler::handle_edit_account(std::string seq) {
             }
         }
 
-        //редактирование счета
         auto res = manager.edit_account(id, name, balance, currency, last_four_digits, goal_amount, deadline);
         if (!res) {
             return json{{"error", res.error().message}}.dump();
@@ -596,16 +547,13 @@ std::string ApiHandler::handle_edit_account(std::string seq) {
 //редактирование лимита
 std::string ApiHandler::handle_edit_budget(std::string seq) {
     try {
-        //парсинг аргументов
         json args = json::parse(seq);
         json data = args[0];
-        //запись новых данных
         unsigned cat_id = data["category_id"];
         double limit = data["limit"];
         if (std::isnan(limit) || std::isinf(limit) || limit <= 0.0) {
             return json{{"error", "Лимит бюджета должен быть положительным числом"}}.dump();
         }
-        //редактирование лимита
         auto res = manager.edit_budget(cat_id, limit);
         if (!res) {
             return json{{"error", res.error().message}}.dump();

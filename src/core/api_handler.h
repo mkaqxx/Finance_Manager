@@ -22,6 +22,7 @@ class ApiHandler {
     std::string handle_get_monthly_dashboard(std::string seq);
     std::string handle_get_category_report(std::string seq);
     std::string handle_get_yearly_report(std::string seq);
+    std::string handle_get_exchange_rates(std::string seq);
 
     //добавление данных
     std::string handle_add_account(std::string seq);
